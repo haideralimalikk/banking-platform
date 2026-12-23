@@ -2,11 +2,19 @@ package com.jpm.banking_platform.entity;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-
+import jakarta.persistence.Index;
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "transactions")
+@Table(
+    name = "transactions",
+    indexes = {
+        @Index(
+            name = "idx_transactions_account_id",
+            columnList = "account_id"
+        )
+    }
+)
 public class Transaction {
 
     @Id
