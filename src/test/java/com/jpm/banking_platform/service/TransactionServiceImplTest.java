@@ -4,6 +4,15 @@ package com.jpm.banking_platform.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.eq;
+import com.jpm.banking_platform.fraud.FraudDetectionEngine;
+import com.jpm.banking_platform.fraud.FraudDetectionResult;
+import com.jpm.banking_platform.fraud.FraudContext;
+import com.jpm.banking_platform.fraud.FraudReason;
+import com.jpm.banking_platform.exception.FraudDetectedException;
+import static org.mockito.Mockito.lenient;
+import java.util.List;
+
+import static org.mockito.Mockito.lenient;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import com.jpm.banking_platform.entity.IdempotencyRecord;
@@ -23,6 +32,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -43,6 +53,9 @@ import com.jpm.banking_platform.repository.TransactionRepository;
 class TransactionServiceImplTest {
 
     @Mock
+    private FraudDetectionEngine fraudDetectionEngine;    
+
+    @Mock
     private AccountRepository accountRepository;
 
     @Mock
@@ -53,6 +66,16 @@ class TransactionServiceImplTest {
 
     @InjectMocks
     private TransactionServiceImpl transactionService;
+
+    @BeforeEach
+        void setUpFraudDetection() {
+
+        lenient().when(
+                fraudDetectionEngine.evaluate(any(FraudContext.class))
+        ).thenReturn(
+                new FraudDetectionResult(List.of())
+        );
+        }
 
     @Test
         void shouldReturnOriginalTransactionsWhenTransferUsesSameIdempotencyKey() {
@@ -1034,4 +1057,116 @@ class TransactionServiceImplTest {
         )).thenReturn(Optional.of(reservation));
         }
 
+        @Test
+        void shouldRejectFraudulentTransfer() {
+
+        // Arrange: create customer
+        Customer customer = new Customer(
+                "Haider",
+                "Ali",
+                "fraud-test@example.com"
+        );
+
+        // Arrange: create source account
+        Account sourceAccount = new Account(
+                "ACC001",
+                AccountType.CURRENT,
+                "GBP",
+                customer
+        );
+
+        sourceAccount.setBalance(new BigDecimal("15000"));
+
+        // Arrange: create destination account
+        Account destinationAccount = new Account(
+                "ACC002",
+                AccountType.CURRENT,
+                "GBP",
+                customer
+        );
+
+        destinationAccount.setBalance(new BigDecimal("2000"));
+
+        BigDecimal amount = new BigDecimal("10000");
+        String idempotencyKey = "fraud-test-001";
+
+        // Arrange: mock idempotency reservation
+        IdempotencyRecord idempotencyRecord =
+                mock(IdempotencyRecord.class);
+
+        when(idempotencyRecordRepository.reserveIdempotencyKey(
+                idempotencyKey,
+                "ACC001",
+                "ACC002",
+                amount
+        )).thenReturn(1);
+
+        when(idempotencyRecordRepository
+                .findByIdempotencyKeyForUpdate(idempotencyKey))
+                .thenReturn(Optional.of(idempotencyRecord));
+
+        // Arrange: mock account locking
+        when(accountRepository.findByAccountNumberForUpdate("ACC001"))
+                .thenReturn(Optional.of(sourceAccount));
+
+        when(accountRepository.findByAccountNumberForUpdate("ACC002"))
+                .thenReturn(Optional.of(destinationAccount));
+
+        // Arrange: simulate fraud detection
+        when(fraudDetectionEngine.evaluate(any(FraudContext.class)))
+                .thenReturn(
+                        new FraudDetectionResult(
+                                List.of(FraudReason.LARGE_TRANSACTION)
+                        )
+                );
+
+        // Act: attempt fraudulent transfer
+        FraudDetectedException exception = assertThrows(
+                FraudDetectedException.class,
+                () -> transactionService.transfer(
+                        "ACC001",
+                        "ACC002",
+                        amount,
+                        idempotencyKey
+                )
+        );
+
+        // Assert: correct fraud reason
+        assertEquals(
+                List.of(FraudReason.LARGE_TRANSACTION),
+                exception.getReasons()
+        );
+
+        // Assert: source balance unchanged
+        assertEquals(
+                0,
+                new BigDecimal("15000")
+                        .compareTo(sourceAccount.getBalance())
+        );
+
+        // Assert: destination balance unchanged
+        assertEquals(
+                0,
+                new BigDecimal("2000")
+                        .compareTo(destinationAccount.getBalance())
+        );
+
+        // Assert: no transaction records saved
+        verify(transactionRepository, never())
+                .save(any(Transaction.class));
+
+        // Assert: idempotency reservation not completed
+        verify(idempotencyRecordRepository, never())
+                .save(any(IdempotencyRecord.class));
+
+        // Assert: fraud engine received correct context
+        verify(fraudDetectionEngine).evaluate(
+                new FraudContext(
+                        "ACC001",
+                        "ACC002",
+                        "GBP",
+                        amount
+                )
+        );
+        }
 }

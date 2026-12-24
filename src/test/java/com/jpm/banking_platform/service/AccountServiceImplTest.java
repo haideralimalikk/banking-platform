@@ -6,7 +6,6 @@ import com.jpm.banking_platform.entity.Customer;
 import com.jpm.banking_platform.exception.CustomerNotFoundException;
 import com.jpm.banking_platform.repository.AccountRepository;
 import com.jpm.banking_platform.repository.CustomerRepository;
-import com.jpm.banking_platform.service.AccountServiceImpl;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

@@ -5,6 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyString;
+
+import java.time.LocalDateTime;
+
+import com.jpm.banking_platform.entity.TransactionType;
 
 import java.math.BigDecimal;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -135,6 +140,19 @@ class TransactionIntegrationTest {
         String sourceAccountNumber = sourceAccount.getAccountNumber();
         String destinationAccountNumber = destinationAccount.getAccountNumber();
 
+        when(transactionRepository
+        .countByAccount_AccountNumberAndTypeAndTimestampGreaterThanEqual(
+                anyString(),
+                any(TransactionType.class),
+                any(LocalDateTime.class)
+        )).thenReturn(0L);
+
+        when(transactionRepository.sumTransactionAmounts(
+                anyString(),
+                any(TransactionType.class),
+                any(LocalDateTime.class),
+                any(LocalDateTime.class)
+        )).thenReturn(BigDecimal.ZERO);
         // Arrange: allow first transaction save but fail the second
         AtomicInteger saveCounter = new AtomicInteger(0);
 
@@ -151,13 +169,19 @@ class TransactionIntegrationTest {
                 });
 
         // Act and Assert: transfer must fail
-        assertThrows(RuntimeException.class, () ->
-                transactionService.transfer(
+       RuntimeException exception = assertThrows(
+                RuntimeException.class,
+                () -> transactionService.transfer(
                         sourceAccountNumber,
                         destinationAccountNumber,
                         new BigDecimal("100.00"),
                         "integration-transfer-001"
                 )
+        );
+
+        assertEquals(
+                "Simulated second transaction save failure",
+                exception.getMessage()
         );
 
         // Clear JPA's first-level cache
@@ -188,4 +212,6 @@ class TransactionIntegrationTest {
         // Assert: both transaction save attempts happened
         assertEquals(2, saveCounter.get());
     }
+
+    
 }

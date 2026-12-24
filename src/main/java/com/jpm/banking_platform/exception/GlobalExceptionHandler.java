@@ -4,6 +4,7 @@ import com.jpm.banking_platform.dto.ErrorResponse;
 
 import java.time.LocalDateTime;
 import com.jpm.banking_platform.exception.AccountNotFoundException;
+import com.jpm.banking_platform.exception.FraudDetectedException;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -108,6 +109,20 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(HttpStatus.CONFLICT)
+                .body(error);
+        }
+
+        @ExceptionHandler(FraudDetectedException.class)
+        public ResponseEntity<ErrorResponse> handleFraudDetected(
+                FraudDetectedException exception) {
+
+        ErrorResponse error = new ErrorResponse(
+                HttpStatus.UNPROCESSABLE_ENTITY.value(),
+                exception.getMessage()
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.UNPROCESSABLE_ENTITY)
                 .body(error);
         }
 }

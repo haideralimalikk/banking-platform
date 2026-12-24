@@ -4,7 +4,11 @@ package com.jpm.banking_platform.service;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
-
+import org.springframework.transaction.annotation.Isolation;
+import com.jpm.banking_platform.fraud.FraudDetectionEngine;
+import com.jpm.banking_platform.fraud.FraudDetectionResult;
+import com.jpm.banking_platform.fraud.FraudContext;
+import com.jpm.banking_platform.exception.FraudDetectedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,15 +30,18 @@ public class TransactionServiceImpl implements TransactionService {
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
     private final IdempotencyRecordRepository idempotencyRecordRepository;
+    private final FraudDetectionEngine fraudDetectionEngine;
 
     public TransactionServiceImpl(
-            AccountRepository accountRepository,
-            TransactionRepository transactionRepository,
-            IdempotencyRecordRepository idempotencyRecordRepository) {
+        AccountRepository accountRepository,
+        TransactionRepository transactionRepository,
+        IdempotencyRecordRepository idempotencyRecordRepository,
+        FraudDetectionEngine fraudDetectionEngine) {
 
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
         this.idempotencyRecordRepository = idempotencyRecordRepository;
+        this.fraudDetectionEngine = fraudDetectionEngine;
     }
 
     @Override
@@ -63,7 +70,7 @@ public class TransactionServiceImpl implements TransactionService {
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public List<Transaction> transfer(
             String sourceAccountNumber,
             String destinationAccountNumber,
@@ -184,6 +191,24 @@ public class TransactionServiceImpl implements TransactionService {
         // 11. Check sufficient balance
         if (sourceAccount.getBalance().compareTo(amount) < 0) {
             throw new IllegalArgumentException("Insufficient account balance");
+        }
+
+        // 12. Evaluate fraud detection rules
+        if ("GBP".equals(sourceAccount.getCurrencyCode())) {
+
+                FraudContext fraudContext = new FraudContext(
+                        sourceAccountNumber,
+                        destinationAccountNumber,
+                        sourceAccount.getCurrencyCode(),
+                        amount
+                );
+
+                FraudDetectionResult fraudResult =
+                        fraudDetectionEngine.evaluate(fraudContext);
+
+                if (fraudResult.isFraudulent()) {
+                        throw new FraudDetectedException(fraudResult.reasons());
+                }
         }
 
         // 12. Update balances
