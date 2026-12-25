@@ -10,13 +10,12 @@ import jakarta.persistence.*;
     name = "transactions",
     indexes = {
         @Index(
-            name = "idx_transactions_account_id",
-            columnList = "account_id"
+            name = "idx_transactions_fraud_covering",
+            columnList = "account_id, type, timestamp, amount"
         )
     }
 )
 public class Transaction {
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

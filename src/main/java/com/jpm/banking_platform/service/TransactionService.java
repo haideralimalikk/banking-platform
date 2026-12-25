@@ -3,7 +3,8 @@ package com.jpm.banking_platform.service;
 
 import java.math.BigDecimal;
 import java.util.List;
-
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import com.jpm.banking_platform.entity.Transaction;
 
 public interface TransactionService {
@@ -18,6 +19,9 @@ public interface TransactionService {
             String sourceAccountNumber,
             String destinationAccountNumber,
             BigDecimal amount,
-            String idempotencyKey
-    );
+            String idempotencyKey);
+
+    Page<Transaction> getTransactionsByAccountNumber(
+            String accountNumber,
+            Pageable pageable);
 }
