@@ -33,17 +33,20 @@ public class TransactionServiceImpl implements TransactionService {
         private final TransactionRepository transactionRepository;
         private final IdempotencyRecordRepository idempotencyRecordRepository;
         private final FraudDetectionEngine fraudDetectionEngine;
+        private final OutboxService outboxService;
 
         public TransactionServiceImpl(
                         AccountRepository accountRepository,
                         TransactionRepository transactionRepository,
                         IdempotencyRecordRepository idempotencyRecordRepository,
-                        FraudDetectionEngine fraudDetectionEngine) {
+                        FraudDetectionEngine fraudDetectionEngine,
+                        OutboxService outboxService) {
 
                 this.accountRepository = accountRepository;
                 this.transactionRepository = transactionRepository;
                 this.idempotencyRecordRepository = idempotencyRecordRepository;
                 this.fraudDetectionEngine = fraudDetectionEngine;
+                this.outboxService = outboxService;
         }
 
         @Override
@@ -65,9 +68,12 @@ public class TransactionServiceImpl implements TransactionService {
                                 amount,
                                 "Money deposited");
 
-                transactionRepository.save(transaction);
+                Transaction savedTransaction = transactionRepository.save(transaction);
 
-                return transaction;
+                outboxService.createTransactionEvent(savedTransaction);
+
+                return savedTransaction;
+
         }
 
         @Override
@@ -216,6 +222,8 @@ public class TransactionServiceImpl implements TransactionService {
                 Transaction savedWithdrawal = transactionRepository.save(withdrawal);
                 Transaction savedDeposit = transactionRepository.save(deposit);
 
+                outboxService.createTransactionEvent(savedWithdrawal);
+                outboxService.createTransactionEvent(savedDeposit);
                 // 15. Complete the existing idempotency reservation
                 idempotencyRecord.setSourceTransactionId(savedWithdrawal.getId());
                 idempotencyRecord.setDestinationTransactionId(savedDeposit.getId());
@@ -248,9 +256,11 @@ public class TransactionServiceImpl implements TransactionService {
                                 amount,
                                 "Money withdrawn");
 
-                transactionRepository.save(transaction);
+                Transaction savedTransaction = transactionRepository.save(transaction);
 
-                return transaction;
+                outboxService.createTransactionEvent(savedTransaction);
+
+                return savedTransaction;
         }
 
         private void validateAmount(BigDecimal amount) {
